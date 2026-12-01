@@ -84,6 +84,13 @@ header p { margin: 0; color: var(--mute); font-size: 14px; }
   background: var(--amber); color: var(--amber-ink); border: 0; border-radius: 8px; padding: 12px 20px; cursor: pointer;
 }
 .go:hover { filter: brightness(1.1); }
+.sharebar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.sharebar .ghost { align-self: center; }
+.sharebar p { margin: 0; font-size: 13px; color: var(--mute); flex: 1 1 220px; min-width: 0; }
+.sharebar input {
+  flex: 1 1 100%; min-width: 0; font: 13px ui-monospace, Menlo, Consolas, monospace; color: var(--ink);
+  background: var(--well); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
 .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .chips span { color: var(--mute); font-size: 13px; }
 .chip {
@@ -172,6 +179,11 @@ input[type="range"] { width: 100%; accent-color: var(--amber); margin: 0; }
   <div class="compose">
     <input id="msg" type="text" maxlength="240" autocomplete="off" spellcheck="false" aria-label="Message" placeholder="Type your message">
     <button class="go" id="go" type="button">Full screen</button>
+  </div>
+  <div class="sharebar">
+    <button class="ghost" id="share" type="button">Copy link to this banner</button>
+    <p id="shareMsg" role="status" hidden></p>
+    <input id="shareUrl" type="text" readonly aria-label="Link to this banner" hidden>
   </div>
   <div class="chips" id="chips"><span>Try</span></div>
 
@@ -271,7 +283,41 @@ input[type="range"] { width: 100%; accent-color: var(--amber); margin: 0; }
   }
   function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
 
-  var state = Object.assign({}, DEFAULTS, load('led-banner-state', {}));
+  /* ---------- share links: the banner travels in the #b-… part of the address ---------- */
+  function clean(o) {
+    var out = {}, hex = /^#[0-9a-f]{6}$/i;
+    if (!o || typeof o !== 'object') return out;
+    if (typeof o.text === 'string') out.text = o.text.slice(0, 240);
+    if (hex.test(o.color)) out.color = o.color;
+    if (hex.test(o.bg)) out.bg = o.bg;
+    if (isFinite(o.speed)) out.speed = Math.max(4, Math.min(120, Math.round(o.speed)));
+    if (isFinite(o.rows)) out.rows = Math.max(8, Math.min(40, Math.round(o.rows)));
+    if (FONTS.hasOwnProperty(o.font)) out.font = o.font;
+    if (['left', 'right', 'static'].indexOf(o.mode) >= 0) out.mode = o.mode;
+    if (['round', 'square'].indexOf(o.shape) >= 0) out.shape = o.shape;
+    ['rainbow', 'blink', 'mirror', 'glow'].forEach(function (k) { if (typeof o[k] === 'boolean') out[k] = o[k]; });
+    return out;
+  }
+  function encodeBanner() {
+    var diff = {};
+    Object.keys(DEFAULTS).forEach(function (k) { if (state[k] !== DEFAULTS[k]) diff[k] = state[k]; });
+    var bytes = new TextEncoder().encode(JSON.stringify(diff)), h = '';
+    for (var i = 0; i < bytes.length; i++) h += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+    return 'b-' + h;
+  }
+  function decodeBanner(hash) {
+    var m = /^#?b-((?:[0-9a-f]{2})+)$/i.exec(hash || '');
+    if (!m) return null;
+    try {
+      var bytes = new Uint8Array(m[1].length / 2);
+      for (var i = 0; i < bytes.length; i++) bytes[i] = parseInt(m[1].substr(i * 2, 2), 16);
+      return Object.assign({}, DEFAULTS, clean(JSON.parse(new TextDecoder().decode(bytes))));
+    } catch (e) { return null; }
+  }
+
+  var state = Object.assign({}, DEFAULTS, clean(load('led-banner-state', {})));
+  var shared = decodeBanner(location.hash);
+  if (shared) state = shared;
   if (!load('led-banner-state', null) && window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) state.mode = 'static';
   var saved = load('led-banner-saved', []);
   if (!Array.isArray(saved)) saved = [];
@@ -533,6 +579,28 @@ input[type="range"] { width: 100%; accent-color: var(--amber); margin: 0; }
     saved.unshift(Object.assign({}, state));
     saved = saved.slice(0, 20);
     store('led-banner-saved', saved); renderSaved();
+  });
+
+  $('share').addEventListener('click', function () {
+    var tag = encodeBanner(), msg = $('shareMsg'), box = $('shareUrl'), framed = false;
+    try { framed = window.top !== window; } catch (e) { framed = true; }
+    try { location.hash = tag; } catch (e) {}
+    msg.hidden = false; box.hidden = true;
+    if (framed) {
+      // Inside a host page the real address belongs to the host, which follows this page's #name.
+      msg.textContent = 'This banner is now in the page link. Use the page\u2019s Share \u2192 Copy link to send it.';
+      return;
+    }
+    var url = location.href.split('#')[0] + '#' + tag;
+    function manual() { msg.textContent = 'Copy this link:'; box.hidden = false; box.value = url; box.focus(); box.select(); }
+    try {
+      navigator.clipboard.writeText(url).then(function () { msg.textContent = 'Link copied. Anyone who opens it sees this banner.'; }, manual);
+    } catch (e) { manual(); }
+  });
+  window.addEventListener('hashchange', function () {
+    var s = decodeBanner(location.hash);
+    if (!s || location.hash.slice(1) === encodeBanner()) return;
+    state = s; store('led-banner-state', state); buildGrid(); sync();
   });
 
   function sync() {
