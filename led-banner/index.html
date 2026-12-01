@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!--page-->
+<title>LED Banner Scroller</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: the sign is the hero and stays pinned; below it, a control desk of labelled groups like the back panel of a sign controller. */
+:root {
+  color-scheme: dark;
+  --case: #0c0f15;      /* enclosure / page */
+  --panel: #151a23;     /* control groups */
+  --well: #0a0c11;      /* inset inputs */
+  --line: #283040;      /* rules and borders */
+  --ink: #e8ecf4;
+  --mute: #8e97aa;
+  --amber: #ffb000;     /* indicator accent */
+  --amber-ink: #1a1200;
+  --display: "Chakra Petch", "Avenir Next Condensed", "Trebuchet MS", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html.presenting, html.presenting body { overflow: hidden; }
+body {
+  margin: 0;
+  background: var(--case);
+  color: var(--ink);
+  font: 15px/1.5 var(--body);
+  padding-block: 20px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--case);
+}
+.wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; }
+h1 { font: 700 22px/1.1 var(--display); letter-spacing: .04em; text-transform: uppercase; margin: 0; }
+header p { margin: 0; color: var(--mute); font-size: 14px; }
+
+/* ---- the sign ---- */
+.sign {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--case); padding-block: 8px;
+}
+.bezel {
+  background: #05060a; border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px; box-shadow: 0 14px 30px -18px #000;
+}
+#stage {
+  position: relative; width: 100%; aspect-ratio: 3.2 / 1; max-width: 100%;
+  background: #000; border-radius: 4px; overflow: hidden; cursor: pointer;
+}
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#stage.mirror canvas { transform: scaleX(-1); }
+#stage .hint {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  font: 600 13px var(--display); letter-spacing: .1em; text-transform: uppercase;
+  color: #fff; background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.25);
+  padding: 6px 14px; border-radius: 99px; pointer-events: none; opacity: 0; transition: opacity .5s;
+  white-space: nowrap;
+}
+#stage.present {
+  position: fixed; inset: 0; z-index: 100; aspect-ratio: auto; max-width: none;
+  width: 100%; height: 100%; border-radius: 0; cursor: default;
+}
+#stage.present.rot { transform-origin: top left; transform: rotate(90deg); left: 100%; right: auto; bottom: auto; }
+#stage.present.showhint .hint { opacity: 1; }
+@media (max-width: 560px) { #stage { aspect-ratio: 2.5 / 1; } .bezel { padding: 6px; } }
+
+/* ---- message row ---- */
+.compose { display: flex; gap: 10px; flex-wrap: wrap; }
+.compose input {
+  flex: 1 1 240px; min-width: 0; font: 500 17px var(--body); color: var(--ink);
+  background: var(--well); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+}
+.go {
+  flex: 0 0 auto; font: 700 15px var(--display); letter-spacing: .08em; text-transform: uppercase;
+  background: var(--amber); color: var(--amber-ink); border: 0; border-radius: 8px; padding: 12px 20px; cursor: pointer;
+}
+.go:hover { filter: brightness(1.1); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chips span { color: var(--mute); font-size: 13px; }
+.chip {
+  font: 500 13px var(--body); color: var(--ink); background: transparent;
+  border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px; cursor: pointer;
+}
+.chip:hover { border-color: var(--mute); }
+
+/* ---- control desk ---- */
+.desk { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+fieldset {
+  min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px;
+}
+legend {
+  font: 600 12px var(--display); letter-spacing: .16em; text-transform: uppercase;
+  color: var(--amber); padding: 0 6px; margin-left: -6px;
+}
+.field { display: flex; flex-direction: column; gap: 7px; }
+.label { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--mute); }
+.label output { color: var(--ink); font-variant-numeric: tabular-nums; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.sw {
+  width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line);
+  background: var(--c); cursor: pointer; padding: 0;
+}
+.sw[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--case), 0 0 0 4px var(--ink); }
+.sw.rainbow { background: conic-gradient(#f33, #fb0, #3d3, #0cf, #55f, #f3c, #f33); }
+input[type="color"] {
+  width: 46px; height: 30px; padding: 0; border: 2px solid var(--line); border-radius: 8px;
+  background: none; cursor: pointer; overflow: hidden;
+}
+input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 0; }
+input[type="color"]::-moz-color-swatch { border: 0; border-radius: 0; }
+.seg { display: flex; flex-wrap: wrap; background: var(--well); border: 1px solid var(--line); border-radius: 8px; padding: 3px; gap: 3px; }
+.seg button {
+  flex: 1 1 auto; font: 500 13px var(--body); color: var(--mute); background: transparent;
+  border: 0; border-radius: 5px; padding: 7px 6px; cursor: pointer; white-space: nowrap;
+}
+.seg button[aria-pressed="true"] { background: var(--line); color: var(--ink); }
+input[type="range"] { width: 100%; accent-color: var(--amber); margin: 0; }
+.toggles { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.toggles label { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.toggles input { accent-color: var(--amber); width: 16px; height: 16px; margin: 0; }
+
+.ghost {
+  align-self: flex-start; font: 600 13px var(--display); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ink); background: transparent; border: 1px solid var(--mute); border-radius: 8px; padding: 8px 14px; cursor: pointer;
+}
+.ghost:hover { border-color: var(--ink); }
+#saved { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#saved li { display: flex; gap: 6px; align-items: stretch; }
+#saved .load {
+  flex: 1; min-width: 0; text-align: left; display: flex; align-items: center; gap: 10px;
+  font: 500 14px var(--body); color: var(--ink); background: var(--well);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer;
+}
+#saved .load i { flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--c); }
+#saved .load b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#saved .del { background: transparent; color: var(--mute); border: 1px solid var(--line); border-radius: 8px; padding: 0 11px; cursor: pointer; font-size: 16px; }
+#saved .del:hover { color: var(--ink); }
+.empty { color: var(--mute); font-size: 13px; margin: 0; }
+
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+</style>
+<!--/page-->
+</head>
+<body>
+<!--page-->
+<div class="wrap">
+  <header>
+    <h1>LED Banner Scroller</h1>
+    <p>Type a message, go full screen, hold it up.</p>
+  </header>
+
+  <div class="sign">
+    <div class="bezel">
+      <div id="stage" role="button" tabindex="0" aria-label="LED sign preview. Activate to show full screen.">
+        <canvas id="led"></canvas>
+        <div class="hint">Tap to exit</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="compose">
+    <input id="msg" type="text" maxlength="240" autocomplete="off" spellcheck="false" aria-label="Message" placeholder="Type your message">
+    <button class="go" id="go" type="button">Full screen</button>
+  </div>
+  <div class="chips" id="chips"><span>Try</span></div>
+
+  <div class="desk">
+    <fieldset>
+      <legend>Colour</legend>
+      <div class="field">
+        <div class="label"><span>LEDs</span></div>
+        <div class="swatches" id="colors"></div>
+      </div>
+      <div class="field">
+        <div class="label"><span>Background</span></div>
+        <div class="swatches" id="bgs"></div>
+      </div>
+      <div class="toggles">
+        <label><input type="checkbox" id="glow"> Glow</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Motion</legend>
+      <div class="field">
+        <div class="label"><span>Direction</span></div>
+        <div class="seg" id="mode">
+          <button type="button" data-v="left">← Scroll</button>
+          <button type="button" data-v="right">Scroll →</button>
+          <button type="button" data-v="static">Hold still</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="label"><label for="speed">Speed</label><output id="speedOut"></output></div>
+        <input type="range" id="speed" min="4" max="120" step="1">
+      </div>
+      <div class="toggles">
+        <label><input type="checkbox" id="blink"> Blink</label>
+        <label><input type="checkbox" id="mirror"> Mirror (for rear-view mirrors)</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Display</legend>
+      <div class="field">
+        <div class="label"><label for="rows">Dot grid</label><output id="rowsOut"></output></div>
+        <input type="range" id="rows" min="8" max="40" step="1">
+      </div>
+      <div class="field">
+        <div class="label"><span>Lettering</span></div>
+        <div class="seg" id="font">
+          <button type="button" data-v="block">Block</button>
+          <button type="button" data-v="narrow">Narrow</button>
+          <button type="button" data-v="round">Round</button>
+          <button type="button" data-v="serif">Serif</button>
+          <button type="button" data-v="mono">Mono</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="label"><span>Dot shape</span></div>
+        <div class="seg" id="shape">
+          <button type="button" data-v="round">Round</button>
+          <button type="button" data-v="square">Square</button>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Saved banners</legend>
+      <button class="ghost" id="save" type="button">Save this banner</button>
+      <ul id="saved"></ul>
+      <p class="empty" id="empty">Nothing saved yet. Saved banners stay in this browser.</p>
+    </fieldset>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var TAU = Math.PI * 2;
+
+  var COLORS = ['#ff2a1f', '#ff7a00', '#ffb000', '#ffe600', '#39ff14', '#00e5ff', '#2f6bff', '#ff3dd4', '#ffffff'];
+  var BGS = ['#000000', '#0a1030', '#2a0606', '#04200c', '#1c1c1c'];
+  var FONTS = {
+    block: '"Arial Black", "Helvetica Neue", Helvetica, Arial, sans-serif',
+    narrow: 'Impact, "Arial Narrow", "Roboto Condensed", "Helvetica Neue", sans-serif',
+    round: 'ui-rounded, "Arial Rounded MT Bold", "Nunito", "Varela Round", sans-serif',
+    serif: 'Georgia, "Times New Roman", serif',
+    mono: 'ui-monospace, "Courier New", Courier, monospace'
+  };
+  var SAMPLES = ['HAPPY BIRTHDAY 🎂', 'TAXI!', 'I ❤️ YOU', 'ENCORE! ENCORE!', 'ONE MORE DRINK 🍺', 'GOAL!!! ⚽'];
+  var DEFAULTS = {
+    text: 'HELLO! ★ TYPE YOUR MESSAGE BELOW', color: '#ffb000', rainbow: false, bg: '#000000',
+    speed: 28, rows: 18, font: 'block', mode: 'left', blink: false, mirror: false, shape: 'round', glow: true
+  };
+
+  function load(key, fallback) {
+    try { var v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
+  }
+  function store(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+
+  var state = Object.assign({}, DEFAULTS, load('led-banner-state', {}));
+  if (!load('led-banner-state', null) && window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) state.mode = 'static';
+  var saved = load('led-banner-saved', []);
+  if (!Array.isArray(saved)) saved = [];
+
+  var stage = $('stage'), canvas = $('led'), ctx = canvas.getContext('2d');
+  var bgCanvas = document.createElement('canvas'), bgKey = '';
+  var grid = null, gridCols = 0, gridRows = 0, palette = [];
+  var pos = 0, lastT = 0, lastKey = '', dirty = true, presenting = false, wakeLock = null;
+
+  /* ---------- text → dot matrix ---------- */
+  function buildGrid() {
+    var R = state.rows, text = state.text || ' ';
+    var fam = FONTS[state.font] || FONTS.block;
+    var off = document.createElement('canvas'), o = off.getContext('2d', { willReadFrequently: true });
+    var S = 3, size, asc, m, width;
+    for (;;) {
+      o.font = 'bold 100px ' + fam;
+      m = o.measureText(text + 'M');
+      var a = m.actualBoundingBoxAscent || 72, d = m.actualBoundingBoxDescent || 0;
+      var k = Math.min((R * S - 2 * S) / (a + d), R * S * 1.3 / 100);
+      size = 100 * k; asc = a * k;
+      o.font = 'bold ' + size + 'px ' + fam;
+      width = Math.ceil(o.measureText(text).width);
+      if (width <= 16000 || S === 1) break;
+      S = 1;
+    }
+    width = Math.max(S, Math.min(width, 30000));
+    var cols = Math.ceil(width / S);
+    off.width = cols * S; off.height = R * S;
+    o.font = 'bold ' + size + 'px ' + fam;
+    o.textBaseline = 'alphabetic';
+    o.fillStyle = '#fff';
+    o.fillText(text, 0, S + asc);
+    var px = o.getImageData(0, 0, off.width, off.height).data, W = off.width;
+    var g = new Uint16Array(cols * R), pal = [], palIdx = {};
+    for (var x = 0; x < cols; x++) {
+      for (var y = 0; y < R; y++) {
+        var sa = 0, sr = 0, sg = 0, sb = 0;
+        for (var dy = 0; dy < S; dy++) for (var dx = 0; dx < S; dx++) {
+          var i = ((y * S + dy) * W + x * S + dx) * 4, al = px[i + 3];
+          sa += al; sr += px[i] * al; sg += px[i + 1] * al; sb += px[i + 2] * al;
+        }
+        if (sa / (S * S) < 110) continue;
+        var r = sr / sa, gg = sg / sa, b = sb / sa;
+        var mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+        if (mx - mn < 40 && mx > 215) { g[x * R + y] = 1; continue; }   // plain lettering
+        if (mx < 60) continue;                                           // dark emoji detail: LED off
+        var boost = Math.min(255 / mx, 1.6);                             // emoji keeps its own colour
+        var key = ((r * boost) >> 4) << 8 | ((gg * boost) >> 4) << 4 | ((b * boost) >> 4);
+        if (palIdx[key] === undefined) {
+          palIdx[key] = pal.length;
+          pal.push('rgb(' + ((key >> 8) * 17) + ',' + ((key >> 4 & 15) * 17) + ',' + ((key & 15) * 17) + ')');
+        }
+        g[x * R + y] = palIdx[key] + 2;
+      }
+    }
+    grid = g; gridCols = cols; gridRows = R; palette = pal; dirty = true;
+  }
+
+  /* ---------- drawing ---------- */
+  function resize() {
+    if (presenting) {
+      var vw = window.innerWidth, vh = window.innerHeight, rot = vh > vw;
+      stage.classList.toggle('rot', rot);
+      stage.style.width = (rot ? vh : vw) + 'px';
+      stage.style.height = (rot ? vw : vh) + 'px';
+    } else {
+      stage.classList.remove('rot');
+      stage.style.width = ''; stage.style.height = '';
+    }
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(1, Math.round(stage.clientWidth * dpr)), h = Math.max(1, Math.round(stage.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    dirty = true;
+  }
+
+  function addDot(c, px, py, cell, rf, round) {
+    if (round && cell >= 4) {
+      var r = cell * rf, cx = px + cell / 2, cy = py + cell / 2;
+      c.moveTo(cx + r, cy); c.arc(cx, cy, r, 0, TAU);
+    } else {
+      var s = Math.max(1, cell * rf * 2);
+      c.rect(px + (cell - s) / 2, py + (cell - s) / 2, s, s);
+    }
+  }
+
+  function draw(now) {
+    var W = canvas.width, H = canvas.height, R = gridRows, L = gridCols;
+    var isStatic = state.mode === 'static', round = state.shape === 'round';
+    var cell = Math.max(2, Math.floor(H / R));
+    if (isStatic && (L + 2) * cell > W) cell = Math.max(1, Math.floor(W / (L + 2)));
+    var C = Math.ceil(W / cell);
+    var oy = Math.floor((H - R * cell) / 2);
+    var ox = isStatic ? Math.floor((W - L * cell) / 2) : 0;
+    var step = Math.floor(pos);
+    var blinkOff = state.blink && (now % 900) > 560;
+    var key = [W, H, cell, step, blinkOff].join();
+    if (!dirty && key === lastKey) return;
+    lastKey = key; dirty = false;
+
+    // unlit board, cached
+    var bk = [W, H, cell, ox % cell, oy % cell, state.bg, round].join();
+    if (bk !== bgKey) {
+      bgKey = bk;
+      bgCanvas.width = W; bgCanvas.height = H;
+      var b = bgCanvas.getContext('2d');
+      b.fillStyle = state.bg; b.fillRect(0, 0, W, H);
+      b.fillStyle = 'rgba(255,255,255,0.07)';
+      b.beginPath();
+      var sx = ((ox % cell) + cell) % cell - cell, sy = ((oy % cell) + cell) % cell - cell;
+      for (var bx = sx; bx < W; bx += cell) for (var by = sy; by < H; by += cell) addDot(b, bx, by, cell, 0.4, round);
+      b.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.drawImage(bgCanvas, 0, 0);
+    if (blinkOff || !grid) return;
+
+    var gap = Math.max(8, Math.round(C / 3)), period = L + gap;
+    var n = isStatic ? L : C + 1;
+    function pass(rf) {
+      var emoji = [];
+      if (!state.rainbow) { ctx.beginPath(); ctx.fillStyle = state.color; }
+      for (var x = 0; x < n; x++) {
+        var src = x;
+        if (!isStatic) {
+          src = state.mode === 'left' ? x + step : x - step;
+          src = ((src % period) + period) % period;
+          if (src >= L) continue;
+        }
+        var px = ox + x * cell;
+        if (state.rainbow) ctx.beginPath();
+        for (var y = 0; y < R; y++) {
+          var v = grid[src * R + y];
+          if (!v) continue;
+          if (v === 1) addDot(ctx, px, oy + y * cell, cell, rf, round);
+          else emoji.push(px, oy + y * cell, v - 2);
+        }
+        if (state.rainbow) { ctx.fillStyle = 'hsl(' + ((src * 5) % 360) + ',100%,55%)'; ctx.fill(); }
+      }
+      if (!state.rainbow) ctx.fill();
+      for (var i = 0; i < emoji.length; i += 3) {
+        ctx.fillStyle = palette[emoji[i + 2]];
+        ctx.beginPath(); addDot(ctx, emoji[i], emoji[i + 1], cell, rf, round); ctx.fill();
+      }
+    }
+    if (state.glow && cell >= 3) {
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.2;
+      pass(0.85);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    }
+    pass(round ? 0.42 : 0.43);
+  }
+
+  function frame(now) {
+    var dt = Math.min(0.1, (now - lastT) / 1000 || 0);
+    lastT = now;
+    if (state.mode !== 'static') pos += state.speed * dt;
+    if (pos > 1e7) pos = 0;
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- full screen ---------- */
+  function present() {
+    if (presenting) return;
+    presenting = true;
+    document.documentElement.classList.add('presenting');
+    stage.classList.add('present', 'showhint');
+    setTimeout(function () { stage.classList.remove('showhint'); }, 2200);
+    try { var de = document.documentElement, p = de.requestFullscreen && de.requestFullscreen(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; }, function () {}); } catch (e) {}
+    resize();
+  }
+  function leave() {
+    if (!presenting) return;
+    presenting = false;
+    document.documentElement.classList.remove('presenting');
+    stage.classList.remove('present', 'showhint');
+    try { if (document.fullscreenElement) document.exitFullscreen().catch(function () {}); } catch (e) {}
+    try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) {}
+    resize();
+  }
+  stage.addEventListener('click', function () { presenting ? leave() : present(); });
+  stage.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); presenting ? leave() : present(); } });
+  $('go').addEventListener('click', present);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') leave(); });
+  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement) leave(); else resize(); });
+  window.addEventListener('resize', resize);
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+
+  /* ---------- controls ---------- */
+  function set(k, v, rebuild) {
+    state[k] = v;
+    store('led-banner-state', state);
+    if (rebuild) buildGrid();
+    dirty = true;
+    sync();
+  }
+  function swatches(host, list, key) {
+    list.forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'sw'; b.style.setProperty('--c', c); b.dataset.c = c;
+      b.setAttribute('aria-label', key === 'bg' ? 'Background ' + c : 'LED colour ' + c);
+      b.addEventListener('click', function () { if (key === 'color') state.rainbow = false; set(key, c); });
+      host.appendChild(b);
+    });
+    if (key === 'color') {
+      var r = document.createElement('button');
+      r.type = 'button'; r.className = 'sw rainbow'; r.id = 'rainbow'; r.setAttribute('aria-label', 'Rainbow');
+      r.addEventListener('click', function () { set('rainbow', true); });
+      host.appendChild(r);
+    }
+    var pick = document.createElement('input');
+    pick.type = 'color'; pick.id = key + 'Pick'; pick.setAttribute('aria-label', 'Custom ' + (key === 'bg' ? 'background' : 'LED colour'));
+    pick.addEventListener('input', function () { if (key === 'color') state.rainbow = false; set(key, pick.value); });
+    host.appendChild(pick);
+  }
+  swatches($('colors'), COLORS, 'color');
+  swatches($('bgs'), BGS, 'bg');
+
+  ['mode', 'font', 'shape'].forEach(function (k) {
+    $(k).addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      set(k, b.dataset.v, k === 'font');
+    });
+  });
+  $('msg').addEventListener('input', function () { set('text', this.value, true); });
+  $('speed').addEventListener('input', function () { set('speed', +this.value); });
+  $('rows').addEventListener('input', function () { set('rows', +this.value, true); });
+  ['glow', 'blink', 'mirror'].forEach(function (k) {
+    $(k).addEventListener('change', function () { set(k, this.checked); });
+  });
+  SAMPLES.forEach(function (t) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = t;
+    b.addEventListener('click', function () { set('text', t, true); });
+    $('chips').appendChild(b);
+  });
+
+  function renderSaved() {
+    var ul = $('saved'); ul.textContent = '';
+    $('empty').hidden = saved.length > 0;
+    saved.forEach(function (s, i) {
+      var li = document.createElement('li');
+      var l = document.createElement('button'); l.type = 'button'; l.className = 'load';
+      var dot = document.createElement('i'); dot.style.setProperty('--c', s.rainbow ? '#ff3dd4' : s.color);
+      var t = document.createElement('b'); t.textContent = s.text || '(blank)';
+      l.appendChild(dot); l.appendChild(t);
+      l.addEventListener('click', function () {
+        state = Object.assign({}, DEFAULTS, s); store('led-banner-state', state); buildGrid(); sync();
+      });
+      var d = document.createElement('button'); d.type = 'button'; d.className = 'del'; d.textContent = '×';
+      d.setAttribute('aria-label', 'Delete saved banner ' + (s.text || ''));
+      d.addEventListener('click', function () { saved.splice(i, 1); store('led-banner-saved', saved); renderSaved(); });
+      li.appendChild(l); li.appendChild(d); ul.appendChild(li);
+    });
+  }
+  $('save').addEventListener('click', function () {
+    saved.unshift(Object.assign({}, state));
+    saved = saved.slice(0, 20);
+    store('led-banner-saved', saved); renderSaved();
+  });
+
+  function sync() {
+    if ($('msg').value !== state.text) $('msg').value = state.text;
+    $('speed').value = state.speed; $('speedOut').textContent = state.speed + ' dots/s';
+    $('rows').value = state.rows; $('rowsOut').textContent = state.rows + ' rows';
+    ['glow', 'blink', 'mirror'].forEach(function (k) { $(k).checked = !!state[k]; });
+    ['mode', 'font', 'shape'].forEach(function (k) {
+      [].forEach.call($(k).children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === state[k])); });
+    });
+    [].forEach.call($('colors').querySelectorAll('.sw'), function (b) {
+      b.setAttribute('aria-pressed', String(b.id === 'rainbow' ? state.rainbow : !state.rainbow && b.dataset.c === state.color));
+    });
+    [].forEach.call($('bgs').querySelectorAll('.sw'), function (b) { b.setAttribute('aria-pressed', String(b.dataset.c === state.bg)); });
+    $('colorPick').value = state.color; $('bgPick').value = state.bg;
+    $('speed').disabled = state.mode === 'static';
+    stage.classList.toggle('mirror', !!state.mirror);
+  }
+
+  sync(); renderSaved(); buildGrid(); resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+<!--/page-->
+</body>
+</html>
